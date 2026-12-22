@@ -270,7 +270,7 @@ function collectDashboard_() {
   for (var s = 0; s < sheets.length; s++) {
     var sheet = sheets[s];
     var originalSheetName = sheet.getName().trim();
-    if (originalSheetName === MASTER_SHEET) continue;
+    if (originalSheetName === MASTER_SHEET || originalSheetName === "VAN_BANG_CLB") continue;
 
     // Bỏ số thứ tự ở đầu tên tab: "1. CLB Bảo Quang" -> "CLB Bảo Quang"
     var cleanSheetName = originalSheetName.replace(/^\d+\.\s*/, "").trim();

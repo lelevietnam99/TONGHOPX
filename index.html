@@ -190,6 +190,16 @@
             .bh-side.open { transform: none; }
         }
         @media (max-width: 900px) { .layout { grid-template-columns: minmax(0, 1fr); } }
+        .photo-pair { display: flex; gap: 6px; width: max-content; }
+        .photo-pair figure { margin: 0; text-align: center; }
+        .photo-pair figcaption { font-size: 11px; font-weight: 600; color: #405269; line-height: 1.5; margin-top: 3px; }
+        .avatar.photo-warning { display: grid; place-items: center; text-align: center; font-size: 12px; white-space: normal; padding: 4px; color: #87520e; background: #fff6e6; }
+        #modalPhoto .photo-pair .avatar { width: min(106px, 34vw); height: min(146px, 46vw); min-height: 0; font-size: 1.8rem; }
+        #modalPhoto .photo-pair .photo-warning { font-size: 13px; }
+        @media (max-width: 480px) {
+            td .photo-pair .avatar { width: 43px; height: 58px; }
+            td .photo-pair figcaption { font-size: 10px; }
+        }
     </style>
 </head>
 <body>
@@ -595,8 +605,14 @@
         function avatarHtml(student, width) {
             const url = photoUrl(student.photo, width);
             const initial = esc(initialOf(student.name));
-            if (!url) return `<span class="avatar avatar-empty">${initial}</span>`;
-            return `<img class="avatar" src="${esc(url)}" alt="" loading="lazy" referrerpolicy="no-referrer" data-initial="${initial}">`;
+            const avatar = url
+                ? `<img class="avatar" src="${esc(url)}" alt="" loading="lazy" referrerpolicy="no-referrer" data-initial="${initial}">`
+                : `<span class="avatar avatar-empty">${initial}</span>`;
+            const second = student.federationPhoto;
+            if (!second || !second.startsWith('https://drive.google.com/thumbnail?')) return avatar;
+            const src = second.replace('&sz=w800', '&sz=w' + width);
+            return `<div class="photo-pair"><figure>${avatar}<figcaption>Đại diện</figcaption></figure>
+                <figure><img class="avatar federation" src="${esc(src)}" alt="Ảnh liên đoàn" loading="lazy" referrerpolicy="no-referrer"><figcaption>Liên đoàn</figcaption></figure></div>`;
         }
 
         // Ảnh lỗi (link sai, chưa chia sẻ công khai...) -> thay bằng chữ cái đầu của tên
@@ -604,8 +620,9 @@
             const img = e.target;
             if (img && img.tagName === 'IMG' && img.classList.contains('avatar')) {
                 const span = document.createElement('span');
-                span.className = 'avatar avatar-empty';
-                span.textContent = img.dataset.initial || '?';
+                const federation = img.classList.contains('federation');
+                span.className = federation ? 'avatar photo-warning' : 'avatar avatar-empty';
+                span.textContent = federation ? 'Lỗi ảnh' : img.dataset.initial || '?';
                 img.replaceWith(span);
             }
         }, true);

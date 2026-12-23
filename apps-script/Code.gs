@@ -288,7 +288,11 @@ function collectDashboard_() {
     // Chỉ đọc đúng vùng cần (dòng 2 -> cuối, cột A -> U) thay vì cả tab
     var width = Math.max(LAST_COL, sheet.getLastColumn());
     var rows = sheet.getRange(2, 1, lastRow - 1, width).getValues();
-    var bhlCols = bhlColumns_(sheet.getRange(1, 1, 1, width).getValues()[0]);
+    var headers = sheet.getRange(1, 1, 1, width).getValues()[0];
+    var bhlCols = bhlColumns_(headers);
+    var federationCol = headers.findIndex(function (h) {
+      return /^(?:link )?(?:hinh )?anh (?:the )?lien doan$/.test(foldText_(h));
+    });
 
     for (var j = 0; j < rows.length; j++) {
       var row = rows[j];
@@ -308,6 +312,7 @@ function collectDashboard_() {
         profile: cellText_(row[11], tz),             // Cột L: Link profile
         gender: cellText_(row[13], tz) || "Chưa rõ", // Cột N: Giới tính
         photo: photoRef_(row[20]),                   // Cột U: Link ảnh đại diện (lưu ID file Drive cho gọn)
+        federationPhoto: federationCol < 0 ? "" : federationPhotoSrc_(row[federationCol], 800),
         pct: pctNumber_(row[8]),                     // Cột I: Tỷ lệ hoàn thành (0-100)
         updated: cellText_(row[9], tz),              // Cột J: Ngày cập nhật tiến độ
         register: row[16] === true,                  // Cột Q: Đăng ký thi thăng đai (tick)
@@ -393,6 +398,17 @@ function photoRef_(value) {
   if (/^[-\w]{20,}$/.test(text)) return text;
   if (/^https?:\/\/(?!drive\.google\.com\/drive\/)/i.test(text)) return text;
   return "";
+}
+
+function federationPhotoSrc_(value, width) {
+  var s = String(value || "").trim();
+  var match = s.match(/^https:\/\/drive\.google\.com\/file\/(?:u\/\d+\/)?d\/([-\w]{20,})(?:\/(?:view|preview|edit)?)?(?:[?#][^\s]*)?$/i);
+  if (!match && /^https:\/\/drive\.google\.com\/(?:open|uc|thumbnail)\?\S+$/i.test(s)) {
+    match = s.match(/[?&]id=([-\w]{20,})(?:[&#]|$)/);
+  }
+  if (!match) return "";
+  var key = s.match(/[?&]resourcekey=([-\w]+)(?:[&#]|$)/i);
+  return "https://drive.google.com/thumbnail?id=" + match[1] + "&sz=w" + width + (key ? "&resourcekey=" + key[1] : "");
 }
 
 function readCache_() {

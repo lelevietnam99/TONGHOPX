@@ -4,8 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Dashboard - Quản Lý Võ Đường PQQ</title>
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script async fetchpriority="low" id="chartScript" src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="stylesheet" media="print" onload="this.media='all'" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <style>
         :root { --primary: #2C3E50; --secondary: #E67E22; --bg-color: #F4F6F9; --card-bg: #FFFFFF; --text-main: #333; --border: #ecf0f1; }
         * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Segoe UI', Tahoma, sans-serif; }
@@ -204,7 +204,7 @@
 </head>
 <body>
 
-    <audio id="bgMusic" loop>
+    <audio id="bgMusic" preload="none" loop>
         <source src="nhac_cho_2.mp3" type="audio/mpeg">
     </audio>
 
@@ -415,12 +415,26 @@
 
         // Bắt đầu tải ngay khi mở trang, song song với lúc người dùng còn đang ở màn hình chào.
         const remotePromise = fetchRemoteData();
-        remotePromise.catch(() => {}); // Lỗi được xử lý ở startApp()
+        let readyResult = null;
+        remotePromise.then(result => { readyResult = result; }, () => {}); // Lỗi được xử lý ở startApp()
+
+        // Ghi bản công khai sau khi trình duyệt đã có cơ hội vẽ giao diện.
+        remotePromise.then(result => {
+            const save = () => writeLocalCache(result);
+            if (window.requestIdleCallback) requestIdleCallback(save, { timeout: 2000 });
+            else setTimeout(save, 0);
+        }, () => {});
 
         // BẮT ĐẦU ỨNG DỤNG
         function startApp() {
             document.getElementById('entryScreen').style.display = 'none';
 
+            // Nếu dữ liệu đã về trong lúc ở màn hình chào, tránh đọc và dựng lại bản cũ.
+            if (readyResult) {
+                initDashboard(readyResult.data, readyResult.updatedAt);
+                showDashboard();
+                return;
+            }
             const cached = readLocalCache();
             if (cached) {
                 // Đã có bản lưu trên máy: hiện ngay, không cần thanh loading và nhạc chờ.
@@ -428,7 +442,6 @@
                 showDashboard();
                 // Âm thầm kiểm tra dữ liệu mới, chỉ vẽ lại khi có thay đổi.
                 remotePromise.then(result => {
-                    writeLocalCache(result);
                     const cachedOld = cached.data.length > 0 && !(cached.data[0].clubId > 0);   // Bản lưu cũ chưa có mã CLB: luôn vẽ lại bằng dữ liệu mới
                     if (!result.updatedAt || result.updatedAt !== cached.updatedAt || cachedOld) {
                         initDashboard(result.data, result.updatedAt);
@@ -464,7 +477,8 @@
             progressBar.style.width = "100%";
             progressBar.innerText = "100%";
             progressStatus.innerText = "Hoàn thành! Đang hiển thị Dashboard...";
-            setTimeout(showDashboard, 800);
+            clearInterval(progressInterval);
+            showDashboard();
         }
 
         function showDashboard() {
@@ -485,7 +499,6 @@
             try {
                 startLoading();
                 const result = await remotePromise;
-                writeLocalCache(result);
                 initDashboard(result.data, result.updatedAt);
                 completeLoading();
             } catch (error) {
@@ -511,11 +524,21 @@
             );
         }
 
+        // Khung CLB cùng nguồn chỉ cần các dòng công khai của CLB đang mở.
+        let dashboardUpdatedAt;
+        function dashboardClubSnapshot(id) {
+            const data = allStudentsData.filter(student => student.clubId === id);
+            return data.length ? { data, updatedAt: dashboardUpdatedAt } : null;
+        }
+
         function initDashboard(data, updatedAt) {
+            dashboardUpdatedAt = updatedAt;
             allStudentsData = data;
             processStats();
             updateScoreCards();
-            renderChart();
+            buildSidebarData();
+            buildBhlData();
+            scheduleChart();
             renderTable(filterStudents(document.getElementById('searchInput').value));
             document.getElementById('lastUpdated').innerText = formatUpdatedAt(updatedAt);
             renderSidebar(); renderBhl();
@@ -540,6 +563,17 @@
             document.getElementById('totalOverseas').innerText = dataStats["Nước Ngoài"].total;
         }
 
+        // Biểu đồ không chặn danh sách, kể cả khi CDN chậm hoặc bị lỗi.
+        let chartFrame = 0;
+        function scheduleChart() {
+            if (!window.Chart || !allStudentsData.length || chartFrame) return;
+            chartFrame = requestAnimationFrame(() => {
+                chartFrame = 0;
+                renderChart();
+            });
+        }
+        document.getElementById('chartScript').addEventListener('load', scheduleChart);
+
         function renderChart() {
             const ctx = document.getElementById('regionChart').getContext('2d');
             const labels = []; const dataValues = []; 
@@ -555,7 +589,7 @@
                 type: 'doughnut',
                 data: { labels: labels, datasets: [{ data: dataValues, backgroundColor: colors.slice(0, labels.length), hoverOffset: 10 }] },
                 options: {
-                    responsive: true, maintainAspectRatio: false,
+                    responsive: true, maintainAspectRatio: false, animation: false,
                     onClick: (event, elements) => {
                         if (elements.length > 0) {
                             const index = elements[0].index;
@@ -725,7 +759,7 @@
             // isReset = false để nó nối tiếp vào bảng hiện tại
             renderTable(currentDataToRender, false); 
         });
-        document.getElementById('searchInput').addEventListener('keyup', function(e) {
+        document.getElementById('searchInput').addEventListener('input', function(e) {
             renderTable(filterStudents(e.target.value), true); // Chạy lại bảng từ đầu với dữ liệu đã lọc
         });
 
@@ -765,7 +799,6 @@
         }
 
         function renderSidebar() {
-            buildSidebarData();
             const q = fold(sbQuery).trim();
             const html = sbGroups.map(g => {
                 const shown = g.clubs.filter(c => !q || fold(c.name).includes(q) || String(c.id) === q);
@@ -869,15 +902,19 @@
             </div>`;
         }
 
-        function renderBhl() {
-            const q = fold(bhQuery).trim();
+        let bhlGroups = [], bhlCount = 0;
+        function buildBhlData() {
             const members = allStudentsData.filter(st => st.bhl === true);
-            const groups = REGION_ORDER.concat(['Chưa rõ']).map(r => ({
+            bhlCount = members.length;
+            bhlGroups = REGION_ORDER.concat(['Chưa rõ']).map(r => ({
                 region: r,
                 all: members.filter(m => (REGION_COLOR[m.region] ? m.region : 'Chưa rõ') === r)
                             .sort((a, b) => (a.clubId || 1e9) - (b.clubId || 1e9) || a.name.localeCompare(b.name, 'vi'))
             }));
-            let html = groups.map(g => {
+        }
+        function renderBhl() {
+            const q = fold(bhQuery).trim();
+            let html = bhlGroups.map(g => {
                 if (!g.all.length && g.region === 'Chưa rõ') return '';
                 const shown = g.all.filter(m => !q || fold([m.name, m.dharma, m.title, m.club, m.phone].join(' ')).includes(q));
                 if (q && !shown.length) return '';
@@ -888,7 +925,7 @@
                         <span class="meta">${g.all.length} thành viên</span><i class="fas fa-chevron-down chev"></i></button>
                     <div class="sb-list">${shown.length ? shown.map(bhMember).join('') : '<div class="bh-empty" style="padding:6px 16px 10px">Chưa có thành viên.</div>'}</div></section>`;
             }).join('');
-            if (!members.length) html = '<div class="bh-empty">Chưa có ai được đánh dấu BHL. Hãy tick cột <b>BHL</b> (cột V) và nhập Chức danh (W), SĐT (X) ở tab CLB, rồi bấm <b>Cập nhật dữ liệu</b> ở trang quản trị.</div>';
+            if (!bhlCount) html = '<div class="bh-empty">Chưa có ai được đánh dấu BHL. Hãy tick cột <b>BHL</b> (cột V) và nhập Chức danh (W), SĐT (X) ở tab CLB, rồi bấm <b>Cập nhật dữ liệu</b> ở trang quản trị.</div>';
             else if (q && !html) html = '<div class="sb-empty">Không có thành viên phù hợp.</div>';
             $id('bhNav').innerHTML = html;
         }

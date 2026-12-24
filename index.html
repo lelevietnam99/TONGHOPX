@@ -627,14 +627,28 @@
             }
         }, true);
 
+        function studentProfileLinks(student) {
+            const links = [];
+            if (Number(student.clubId) > 0) {
+                const page = new URL('clb.html', CLB_SITE);
+                page.searchParams.set('id', student.clubId);
+                const direct = /^p[a-f0-9]{24}$/.test(student.profileKey || '');
+                if (direct) page.searchParams.set('profile', student.profileKey);
+                else page.hash = new URLSearchParams({ tim: student.name }).toString();
+                links.push(`<a class="github-link" target="_blank" rel="noopener" href="${esc(page.href)}">🏆 ${direct ? 'Hồ sơ' : 'Tìm tại CLB'}</a>`);
+            }
+            if (/^https?:\/\//i.test(student.profile || ''))
+                links.push(`<a class="github-link" target="_blank" rel="noopener" href="${esc(student.profile)}">Profile khác ↗</a>`);
+            return links.join(' ') || '<span class="empty-link">-</span>';
+        }
+
         function openStudentModal(student) {
             document.getElementById('modalPhoto').innerHTML = avatarHtml(student, 800);
             document.getElementById('modalName').textContent = student.name;
             document.getElementById('modalDharma').textContent = student.dharma ? 'Pháp danh: ' + student.dharma : '';
             const rows = [['Câu lạc bộ', student.club], ['Khu vực', student.region], ['Cấp đai', student.belt], ['Năm sinh', student.birthYear], ['Giới tính', student.gender]];
             document.getElementById('modalGrid').innerHTML = rows.map(([label, value]) => `<dt>${label}</dt><dd>${esc(value)}</dd>`).join('');
-            document.getElementById('modalProfile').innerHTML = student.profile ?
-                `<a href="${esc(student.profile)}" target="_blank" rel="noopener" class="github-link"><i class="fab fa-github"></i> Xem Profile</a>` : '';
+            document.getElementById('modalProfile').innerHTML = studentProfileLinks(student);
             const modal = document.getElementById('studentModal');
             modal.classList.add('open');
             modal.setAttribute('aria-hidden', 'false');
@@ -681,9 +695,7 @@
             // Ghép sẵn HTML của cả lô rồi chèn 1 lần, thay vì tbody.innerHTML += cho từng dòng
             const rowsHtml = batch.map((student, index) => {
                 const actualIndex = currentDisplayCount + index + 1; // Cập nhật đúng số thứ tự
-                let profileHtml = student.profile ?
-                    `<a href="${esc(student.profile)}" target="_blank" rel="noopener" class="github-link"><i class="fab fa-github"></i> Xem</a>` :
-                    `<span class="empty-link">-</span>`;
+                const profileHtml = studentProfileLinks(student);
 
                 return `
                     <tr class="student-row" data-i="${currentDisplayCount + index}">

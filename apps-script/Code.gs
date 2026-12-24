@@ -270,7 +270,7 @@ function collectDashboard_() {
   for (var s = 0; s < sheets.length; s++) {
     var sheet = sheets[s];
     var originalSheetName = sheet.getName().trim();
-    if (originalSheetName === MASTER_SHEET || originalSheetName === "VAN_BANG_CLB") continue;
+    if (originalSheetName === MASTER_SHEET || originalSheetName === "VAN_BANG_CLB" || originalSheetName === "HO_SO_VO_SINH") continue;
 
     // Bỏ số thứ tự ở đầu tên tab: "1. CLB Bảo Quang" -> "CLB Bảo Quang"
     var cleanSheetName = originalSheetName.replace(/^\d+\.\s*/, "").trim();
@@ -290,6 +290,7 @@ function collectDashboard_() {
     var rows = sheet.getRange(2, 1, lastRow - 1, width).getValues();
     var headers = sheet.getRange(1, 1, 1, width).getValues()[0];
     var bhlCols = bhlColumns_(headers);
+    var rowIdCol = headers.findIndex(function (h) { return /^ma dinh danh/.test(foldText_(h)); });
     var federationCol = headers.findIndex(function (h) {
       return /^(?:link )?(?:hinh )?anh (?:the )?lien doan$/.test(foldText_(h));
     });
@@ -305,6 +306,7 @@ function collectDashboard_() {
         name: name,
         dharma: cellText_(row[2], tz),               // Cột C: Pháp danh
         birthYear: yearOf_(row[3], tz) || "Trống",   // Cột D: chỉ lấy NĂM sinh (file này công khai, không đưa ngày tháng)
+        profileKey: rowIdCol < 0 ? "" : dashboardProfileKey_(club.stt, row[rowIdCol]),
         clubId: club.stt,                            // STT CLB: các trang CLB dùng để lọc võ sinh của CLB mình
         club: cleanSheetName,
         region: club.region,
@@ -441,4 +443,11 @@ function writeCache_(payload) {
     file = DriveApp.createFile(CACHE_FILE_NAME, payload, MimeType.PLAIN_TEXT);
     props.setProperty(CACHE_FILE_ID_PROP, file.getId());
   }
+}
+
+// Cùng khóa công khai với API CLB. Không sao chép liên kết riêng vào data.json.
+function dashboardProfileKey_(clubId, rowId) {
+  if (!rowId) return "";
+  var bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, clubId + ":" + rowId, Utilities.Charset.UTF_8);
+  return "p" + bytes.slice(0, 12).map(function (b) { return ((b & 255) + 256).toString(16).slice(1); }).join("");
 }

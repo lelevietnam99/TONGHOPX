@@ -14,7 +14,9 @@
         .topbar { background-color: var(--primary); color: white; padding: 15px 30px; display: flex; justify-content: space-between; align-items: center; box-shadow: 0 2px 10px rgba(0,0,0,0.1); position: sticky; top: 0; z-index: 100; }
         .logo { font-size: 1.5rem; font-weight: bold; } .logo span { color: var(--secondary); }
         
-        .topbar-actions { display: flex; align-items: center; gap: 20px; }
+        .topbar-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+        .topbar { gap: 16px; }
+        .topbar .logo { white-space: nowrap; }
         
         .btn-progress-update {
             background: linear-gradient(135deg, #e74c3c, #c0392b); color: white; padding: 8px 18px; border-radius: 20px; text-decoration: none; font-weight: bold; font-size: 0.95rem; display: flex; align-items: center; gap: 8px; box-shadow: 0 2px 5px rgba(0,0,0,0.2); transition: all 0.3s ease;
@@ -200,6 +202,14 @@
             td .photo-pair .avatar { width: 43px; height: 58px; }
             td .photo-pair figcaption { font-size: 10px; }
         }
+        @media (max-width: 600px) {
+            .topbar-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); width:100%; gap:5px; }
+            .topbar .btn-progress-update { padding:5px 7px; gap:4px; font-size:.73rem; line-height:1.2; }
+            .topbar-actions .search-box, .topbar-actions .essay-library { grid-column:1/-1; }
+            .topbar-actions .essay-library { justify-content:center; min-height:32px; }
+            .topbar > div:first-child { width:100%; justify-content:space-between; gap:4px !important; }
+            .topbar .logo { font-size:clamp(.95rem,4.3vw,1.4rem); }
+        }
     </style>
 </head>
 <body>
@@ -245,6 +255,9 @@
             </a>
             <a href="https://lelevietnam99.github.io/CHAMTHITHANGDAI/" class="btn-progress-update" style="background: linear-gradient(135deg, #9b59b6, #8e44ad);" target="_blank">
                 <i class="fas fa-star"></i> Chấm thi thăng đai (dành cho BHL)
+            </a>
+            <a href="https://lelevietnam99.github.io/TIEULUAN-PQQ/" class="btn-progress-update essay-library" style="background:linear-gradient(135deg,#126253,#103d38)" target="_blank" rel="noopener noreferrer">
+                <i class="fas fa-book-open" aria-hidden="true"></i> Tiểu luận
             </a>
             <div class="search-box">
                 <i class="fas fa-search"></i>
@@ -354,6 +367,7 @@
                 <div class="modal-dharma" id="modalDharma"></div>
                 <dl class="modal-grid" id="modalGrid"></dl>
                 <div id="modalProfile"></div>
+                <div id="modalEssay" role="status"></div>
             </div>
         </div>
     </div>
@@ -676,6 +690,63 @@
             return links.join(' ') || '<span class="empty-link">-</span>';
         }
 
+        // Tra cứu theo CLB khi mở hồ sơ, không quét toàn bộ võ đường khi tải trang.
+        let essayRequest = 0;
+        const essayClubs = new Map();
+        async function essayClub(id) {
+            const hit = essayClubs.get(id);
+            if (hit && hit.until > Date.now()) return hit.data;
+            const url = new URL(window.CLB_API_URL);
+            url.search = new URLSearchParams({ action: 'view', id });
+            const response = await fetch(url, { signal: AbortSignal.timeout(20000) });
+            const data = await response.json();
+            if (!response.ok || !data.ok || Number(data.club.id) !== id) throw Error('CLB');
+            essayClubs.set(id, { data, until: Date.now() + 30000 });
+            return data;
+        }
+
+        function essayRow(student, data) {
+            const unique = rows => rows.length === 1 ? rows[0] : null;
+            if (student.profileKey) return unique(data.rows.filter(r => r.profileKey === student.profileKey));
+            // Bản tổng cũ có thể chưa có mã. Chỉ nhận một kết quả duy nhất ở cả hai nguồn.
+            const norm = s => String(s ?? '').normalize('NFC').trim().toLowerCase().replace(/\s+/g, ' ');
+            const name = norm(student.name), year = norm(student.birthYear);
+            if (!name || !/^\d{4}$/.test(year)) return null;
+            const same = (n, y) => norm(n) === name && norm(y) === year;
+            if (!unique(allStudentsData.filter(s => Number(s.clubId) === Number(student.clubId) && same(s.name, s.birthYear)))) return null;
+            const key = role => data.fields.find(f => f.role === role)?.key;
+            const n = key('name'), y = key('birth'), d = key('dharma');
+            const row = unique(data.rows.filter(r => same(r.values[n], r.values[y])));
+            return row && norm(row.values[d]) === norm(student.dharma) ? row : null;
+        }
+
+        async function showEssay(student) {
+            const request = ++essayRequest;
+            const box = document.getElementById('modalEssay');
+            box.replaceChildren();
+            const id = Number(student.clubId);
+            if (!(id > 0)) return;
+            box.textContent = 'Đang kiểm tra tiểu luận…';
+            try {
+                await Promise.all(['clb-config.js', 'essay.js?v=1'].map(file => import(new URL(file, CLB_SITE).href)));
+                if (request !== essayRequest) return;
+                const data = await essayClub(id);
+                if (request !== essayRequest) return;
+                const row = essayRow(student, data);
+                const link = window.PQQEssay.link(row?.values, 'github-link');
+                box.replaceChildren();
+                if (link) box.append(link);
+            } catch {
+                if (request !== essayRequest) return;
+                const retry = document.createElement('button');
+                retry.type = 'button';
+                retry.className = 'github-link';
+                retry.textContent = 'Thử tải lại tiểu luận';
+                retry.onclick = () => showEssay(student);
+                box.replaceChildren(retry);
+            }
+        }
+
         function openStudentModal(student) {
             document.getElementById('modalPhoto').innerHTML = avatarHtml(student, 800);
             document.getElementById('modalName').textContent = student.name;
@@ -683,12 +754,15 @@
             const rows = [['Câu lạc bộ', student.club], ['Khu vực', student.region], ['Cấp đai', student.belt], ['Năm sinh', student.birthYear], ['Giới tính', student.gender]];
             document.getElementById('modalGrid').innerHTML = rows.map(([label, value]) => `<dt>${label}</dt><dd>${esc(value)}</dd>`).join('');
             document.getElementById('modalProfile').innerHTML = studentProfileLinks(student);
+            showEssay(student);
             const modal = document.getElementById('studentModal');
             modal.classList.add('open');
             modal.setAttribute('aria-hidden', 'false');
         }
 
         function closeStudentModal() {
+            essayRequest++;
+            document.getElementById('modalEssay').replaceChildren();
             const modal = document.getElementById('studentModal');
             modal.classList.remove('open');
             modal.setAttribute('aria-hidden', 'true');
